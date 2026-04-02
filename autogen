@@ -1,0 +1,121 @@
+--I DONT HAVE A FUCKING SERVER BLACKLIST YET!!! WORKING ON IT!!!
+
+--this is bailout
+--it kicks you if the script fails a serverhop more than 3 times
+--eventually it'll get you a new server if you do false but after 3 you should stop trying
+local Bailout = true
+
+
+print("yes you ran the script dont do it again")
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local player = Players.LocalPlayer
+
+while true do
+	task.wait(7)
+	local character = player.Character
+	if not character then continue end
+	if not (character.Parent and character.Parent.Name == "Survivors") then continue end
+	local humanoid = character:FindFirstChild("Humanoid")
+	if not humanoid or humanoid.Health < 10 then continue end
+
+	local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+	local animator = character:WaitForChild("Humanoid"):WaitForChild("Animator")
+	local ingameMap = workspace:WaitForChild("Map"):WaitForChild("Ingame"):WaitForChild("Map")
+
+	local OldShittyInvis = Instance.new("Animation")
+	OldShittyInvis.AnimationId = "rbxassetid://75804462760596"
+	local animTrack = animator:LoadAnimation(OldShittyInvis)
+
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do track:Stop(0) end
+	animTrack:Play()
+	animTrack:AdjustSpeed(0)
+	animator.AnimationPlayed:Connect(function(track) if track ~= animTrack then track:Stop(0) end end)
+
+	local generators = {}
+	for _, child in ipairs(ingameMap:GetChildren()) do
+		if child.Name == "Generator" then
+			table.insert(generators, child)
+		end
+	end
+
+	for i, generator in ipairs(generators) do
+		local progress = generator:WaitForChild("Progress")
+		if progress.Value >= 100 then continue end
+
+		local centerPart = generator.Positions.Center
+		local leftPart = generator.Positions.Left
+		local rightPart = generator.Positions.Right
+		local rf = generator.Remotes.RF
+		local re = generator.Remotes.RE
+
+		local chosenSpot
+		for _, part in ipairs({centerPart, leftPart, rightPart}) do
+			local occupied = false
+			for _, result in ipairs(workspace:GetPartsInPart(part)) do
+				if Players:GetPlayerFromCharacter(result.Parent) and Players:GetPlayerFromCharacter(result.Parent) ~= player then
+					occupied = true
+					break
+				end
+			end
+			if not occupied then chosenSpot = part break end
+		end
+		if not chosenSpot then continue end
+
+		character = player.Character or player.CharacterAdded:Wait()
+		humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+		humanoidRootPart.CFrame = chosenSpot.CFrame
+		task.wait(0.5)
+
+		while progress.Value < 100 do
+            rf:InvokeServer(table.unpack({"Enter"}))
+            task.wait(2.5)
+            re:FireServer()
+            task.wait(0.1)
+            rf:InvokeServer(table.unpack({"Leave"}))
+            character = player.Character or player.CharacterAdded:Wait()
+            humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+            humanoidRootPart.CFrame = chosenSpot.CFrame
+        end
+
+		rf:InvokeServer(table.unpack({"Leave"}))
+		task.wait(0.5)
+	end
+
+	local BailoutCounter = 0
+
+	repeat
+		local servers = {}
+		local ok, body = pcall(function()
+			return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true"))
+		end)
+		if ok and body and body.data then
+			for _, v in next, body.data do
+				if type(v) == "table" and tonumber(v.playing) and tonumber(v.maxPlayers) and v.playing < v.maxPlayers and v.id ~= game.JobId then
+					table.insert(servers, 1, v.id)
+				end
+			end
+		end
+		if #servers > 0 then
+			local teleported = false
+			pcall(function()
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, servers[math.random(1, #servers)], player)
+				teleported = true
+			end)
+			task.wait(5)
+			if not teleported or player.Parent then
+				BailoutCounter += 1
+				print("fuck you roblox servers, bailoutcounter is currently " .. BailoutCounter)
+				if BailoutCounter >= 1 then
+					local char = player.Character
+					if char and char:FindFirstChild("Humanoid") then char.Humanoid.Health = 0 end
+				end
+				if Bailout and BailoutCounter >= 3 then
+					player:Kick("roblox servers suck ass, join a server manually you may have to babysit this script")
+				end
+			end
+		end
+		task.wait(5)
+	until false
+end
